@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Prompt Generator (15 Lists)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <style>
+    :root { --maxw: 560px; --pad: 10px; }
+
+    * { box-sizing: border-box; }
+    html, body { margin:0; padding:0; background:#000; color:#fff; font-family: Arial, sans-serif; }
+    body { overflow: hidden; }
+
+    /* Top-right stamp on ALL pages */
+    #stamp {
+      position: fixed; top: 6px; right: 8px;
+      font-size: 12px; color:#bbb; opacity:.95; z-index: 1000; white-space: nowrap;
+      pointer-events:none;
+    }
+
+    /* Global top bar with Start/Stop + Sound on ALL pages */
+    #topbar {
+      position: fixed; top: 6px; left: 8px; z-index: 1001; display:flex; gap:8px; align-items:center;
+    }
+    #autoBtn, #soundBtn {
+      background:#1a1a1a; border:1px solid #333; color:#fff; border-radius:10px; padding:6px 10px; font-size:13px; cursor:pointer;
+    }
+    /* Big Start/Stop on PROMPT page */
+    body.page-1 #autoBtn { font-size:18px; padding:10px 16px; border-radius:12px; }
+
+    /* PAGES (left=0, center=1, right=2) */
+    #pages {
+      position: fixed; inset: 0; display:flex; width: 300vw; height: 100vh; transform: translateX(-100vw);
+      transition: transform .28s ease;
+      touch-action: pan-y; /* keep vertical scroll gestures; we detect horizontal swipes manually */
+    }
+    .page {
+      width:100vw; height:100vh; padding: 56px 12px 16px; /* leave room for topbar/stamp */
+      display:flex; flex-direction:column; align-items:center; overflow:auto;
+    }
+
+    /* CENTER (Prompt) */
+    #promptPage main {
+      flex:1; width:100%; max-width: var(--maxw);
+      display:flex; align-items:center; justify-content:center; padding: 8px;
+    }
+    #output {
+      text-align:center; font-weight:800; line-height:1.15;
+      font-size: clamp(24px, 7.5vw, 48px);
+      word-break: break-word;
+      max-width: var(--maxw);
+      user-select:none;
+    }
+    .hint { font-size:12px; color:#aaa; margin-top:8px; opacity:.9; }
+
+    /* LEFT (Controls) */
+    .panel {
+      width:100%; max-width: var(--maxw);
+      display:flex; flex-direction:column; gap:10px;
+    }
+    .card {
+      background:#111; border:1px solid #333; border-radius:12px; padding:10px;
+    }
+    .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    button, .btn {
+      background:#333; color:#fff; border: none; border-radius:8px; padding:6px 10px; font-size:13px; cursor:pointer;
+    }
+    .btn-outline { background:#1a1a1a; border:1px solid #444; }
+    input[type="number"], input[type="text"] {
+      background:#0f0f0f; color:#fff; border:1px solid #444; border-radius:6px; padding:6px 8px; font-size:13px;
+    }
+
+    /* Timing */
+    .timing-row button.active { background:#0a84ff; }
+
+    /* RIGHT (Lists / Sequence) */
+    #gridHelp { font-size:12px; color:#aaa; margin:4px 0 10px; text-align:center; }
+    #listGrid {
+      display:grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap:8px; width:100%; max-width: var(--maxw);
+    }
+    .listBtn {
+      position:relative; display:flex; align-items:center; gap:8px;
+      background:#1a1a1a; border:1px solid #333; border-radius:12px; padding:8px 10px; min-height:44px;
+    }
+    .pill {
+      width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700;
+      background:#222; border:1px solid #444; flex-shrink:0;
+    }
+    /* color per letter */
+    .A{background:#2ecc71}.B{background:#3498db}.C{background:#e67e22}.D{background:#9b59b6}.E{background:#e74c3c}
+    .F{background:#1abc9c}.G{background:#f1c40f}.H{background:#95a5a6}.I{background:#ff6b6b}.J{background:#bdc3c7}
+    .K{background:#00bcd4}.L{background:#ff9800}.M{background:#7cb342}.N{background:#ffc107}.O{background:#ff4081}
+    .lname { font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .badge {
+      position:absolute; top:-6px; right:-6px; width:20px; height:20px; border-radius:50%;
+      background:#0a84ff; color:#fff; font-size:12px; display:none; align-items:center; justify-content:center;
+      box-shadow: 0 0 0 1px #0a84ff inset;
+      pointer-events:none;
+    }
+    .listBtn.active .badge { display:flex; }
+    .listBtn:active { transform: translateY(1px); }
+
+    /* Edit Page (notepad-style) */
+    #editorPage {
+      position: fixed; inset:0; background:#000; z-index:1200; display:none; flex-direction:column; padding:56px 10px 10px;
+    }
+    #editorHeader {
+      position: fixed; top: 6px; left: 8px; right: 8px; z-index: 1201;
+      display:flex; gap:8px; align-items:center;
+    }
+    #editorHeader .title {
+      flex:1; display:flex; gap:8px; align-items:center; background:#111; border:1px solid #333; border-radius:10px; padding:6px 8px;
+    }
+    #listName { flex:1; min-width: 100px; }
+    #editorArea {
+      flex:1; margin-top: 8px; display:flex; flex-direction:column; gap:8px;
+    }
+    #listTextarea {
+      width:100%; height: calc(100vh - 140px); background:#0a0a0a; color:#fff; border:1px solid #333; border-radius:10px;
+      padding:10px; font-size:14px; line-height:1.35; white-space:pre; overflow:auto;
+    }
+    .editor-actions { display:flex; gap:8px; flex-wrap:wrap; }
+
+    /* Small screens tweaks */
+    @media (max-width: 420px) {
+      .listBtn { padding:7px 9px; }
+      .lname { font-size:12px; }
+    }
+  </style>
+</head>
+<body class="page-1">
+  <!-- Top stamp on all pages -->
+  <div id="stamp">Jimmy James - 12.08.2025 - 03:15</div>
+
+  <!-- Global topbar -->
+  <div id="topbar">
+    <button id="autoBtn" title="Start/Stop autoplay">▶️ Start</button>
+    <button id="soundBtn" title="Toggle audio">🔊 Sound: ON</button>
+  </div>
+
+  <!-- Three swipe pages -->
+  <div id="pages" aria-live="polite">
+    <!-- LEFT: Controls -->
+    <section class="page" id="leftPage">
+      <div class="panel">
+        <div class="card">
+          <div class="row"><strong>Timer presets</strong></div>
+          <div class="row timing-row">
+            <button id="t5">5–10s</button>
+            <button id="t10">10–20s</button>
+            <button id="t30">30–60s</button>
+            <button id="t90">90–120s</button>
+            <button id="t150">150–300s</button>
+          </div>
+          <div class="row">
+            Custom:
+            <input type="number" id="minCustom" value="10" min="1" style="width:70px">–
+            <input type="number" id="maxCustom" value="60" min="1" style="width:70px">s
+            <button id="applyCustom">Set</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row"><strong>Audio</strong></div>
+          <div class="row">
+            <span id="volReadout" class="btn btn-outline">Volume: 100%</span>
+            <input id="volRange" type="range" min="0" max="100" value="100" />
+          </div>
+          <div class="row">
+            <span id="rateReadout" class="btn btn-outline">Rate: 1.00×</span>
+            <input id="rateRange" type="range" min="60" max="160" value="100" />
+          </div>
+          <div class="row">
+            <button id="voiceRandom" class="btn btn-outline" title="Random voice per prompt">🎲 Voice: OFF</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row"><strong>Data</strong></div>
+          <div class="row">
+            <button id="exportBtn">⬇️ Export JSON</button>
+            <button id="importBtn">⬆️ Import JSON</button>
+            <input type="file" id="importFile" accept="application/json" hidden>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="font-size:12px;color:#aaa">
+            Swipe right for Lists/Sequence • Swipe left to return to Prompt
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CENTER: Prompt -->
+    <section class="page" id="promptPage">
+      <main id="tapZone" title="Tap anywhere for next prompt">
+        <div id="output">Your prompt will appear here.</div>
+      </main>
+      <div class="hint">Tap anywhere for next • Swipe left/right for other pages</div>
+    </section>
+
+    <!-- RIGHT: Single grid (sequence + edit) -->
+    <section class="page" id="rightPage">
+      <div id="gridHelp">Tap = add/remove from sequence (shows order). Long-press = edit & rename.</div>
+      <div id="listGrid" aria-label="Lists grid"></div>
+      <div class="row" style="margin-top:10px;">
+        <button id="resetSeq" class="btn btn-outline" title="Clear sequence">♻️ Reset Sequence</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Full-page EDITOR -->
+  <div id="editorPage" role="dialog" aria-modal="true" aria-label="Edit list">
+    <div id="editorHeader">
+      <div class="title">
+        <strong id="editorLetter" style="min-width:24px;text-align:center"></strong>
+        <input id="listName" type="text" placeholder="List name…" />
+      </div>
+      <button id="saveList" class="btn">💾 Save</button>
+      <button id="cancelEdit" class="btn btn-outline">✕ Close</button>
+    </div>
+    <div id="editorArea">
+      <textarea id="listTextarea" placeholder="One entry per line. Edit freely, paste, cut, delete."></textarea>
+      <div class="editor-actions">
+        <button id="dedupe" class="btn btn-outline">🧹 Dedupe</button>
+        <button id="sortAZ" class="btn btn-outline">🔤 Sort A–Z</button>
+        <button id="clearList" class="btn btn-outline">🗑 Clear</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ===== Core state =====
+    const LETTERS = Array.from('ABCDEFGHIJKLMNO'); // 15 lists
+    let currentList = 'A';
+
+    let lists = Object.fromEntries(LETTERS.map(l => [l, []]));
+    let names = Object.fromEntries(LETTERS.map(l => [l, ''])); // no "List A/B..." by default
+
+    let combineSequence = []; // order array like ['C','A','H']
+    let autoPlay = false;
+    let soundOn = true;
+    let minTime = 10, maxTime = 20;
+    let timer = null;
+
+    let volume = 1.0, rate = 1.0;
+    let randomVoicePerPrompt = false;
+    let voicePool = [];
+
+    // ===== Elements =====
+    const pages = document.getElementById('pages');
+    const output = document.getElementById('output');
+    const tapZone = document.getElementById('tapZone');
+
+    const autoBtn = document.getElementById('autoBtn');
+    const soundBtn = document.getElementById('soundBtn');
+
+    // Controls page
+    const t5 = document.getElementById('t5');
+    const t10= document.getElementById('t10');
+    const t30= document.getElementById('t30');
+    const t90= document.getElementById('t90');
+    const t150=document.getElementById('t150');
+    const minCustom = document.getElementById('minCustom');
+    const maxCustom = document.getElementById('maxCustom');
+    const applyCustom = document.getElementById('applyCustom');
+
+    const volRange = document.getElementById('volRange');
+    const rateRange= document.getElementById('rateRange');
+    const volReadout= document.getElementById('volReadout');
+    const rateReadout= document.getElementById('rateReadout');
+    const voiceRandom= document.getElementById('voiceRandom');
+
+    const exportBtn = document.getElementById('exportBtn');
+    const importBtn = document.getElementById('importBtn');
+    const importFile= document.getElementById('importFile');
+
+    // Right page
+    const listGrid = document.getElementById('listGrid');
+    const resetSeq = document.getElementById('resetSeq');
+
+    // Editor
+    const editorPage = document.getElementById('editorPage');
+    const editorLetter = document.getElementById('editorLetter');
+    const listNameInput = document.getElementById('listName');
+    const listTextarea = document.getElementById('listTextarea');
+    const saveListBtn = document.getElementById('saveList');
+    const cancelEditBtn = document.getElementById('cancelEdit');
+    const dedupeBtn = document.getElementById('dedupe');
+    const sortAZBtn = document.getElementById('sortAZ');
+    const clearListBtn = document.getElementById('clearList');
+
+    // ===== Build list grid (single 15-button set) =====
+    function buildListGrid() {
+      listGrid.innerHTML = '';
+      LETTERS.forEach(l => {
+        const btn = document.createElement('button');
+        btn.className = 'listBtn';
+        btn.id = 'lb_' + l;
+        btn.dataset.letter = l;
+
+        const pill = document.createElement('div');
+        pill.className = 'pill ' + l;
+        pill.textContent = l;
+
+        const nameSpan = document.createElement('div');
+        nameSpan.className = 'lname';
+        nameSpan.textContent = names[l] || '';
+
+        const badge = document.createElement('div');
+        badge.className = 'badge';
+        badge.textContent = ''; // set by refresh
+
+        btn.appendChild(pill);
+        btn.appendChild(nameSpan);
+        btn.appendChild(badge);
+
+        // Tap: toggle sequence membership
+        btn.addEventListener('click', (e) => {
+          const letter = btn.dataset.letter;
+          toggleSeqLetter(letter);
+        });
+
+        // Long-press: open editor (rename + full list edit)
+        attachLongPress(btn, 450, () => {
+          openEditor(btn.dataset.letter);
+        });
+
+        listGrid.appendChild(btn);
+      });
+      refreshSequenceBadges();
+    }
+
+    function refreshListNamesUI() {
+      LETTERS.forEach(l => {
+        const el = document.querySelector('#lb_' + l + ' .lname');
+        if (el) el.textContent = names[l] || '';
+      });
+    }
+
+    function refreshSequenceBadges() {
+      LETTERS.forEach(l => {
+        const btn = document.getElementById('lb_' + l);
+        if (!btn) return;
+        const badge = btn.querySelector('.badge');
+        const idx = combineSequence.indexOf(l);
+        if (idx >= 0) {
+          btn.classList.add('active');
+          if (badge) badge.textContent = String(idx + 1);
+        } else {
+          btn.classList.remove('active');
+          if (badge) badge.textContent = '';
+        }
+      });
+      localStorage.setItem('combineSequence', JSON.stringify(combineSequence));
+    }
+
+    function toggleSeqLetter(letter) {
+      const idx = combineSequence.indexOf(letter);
+      if (idx >= 0) combineSequence.splice(idx, 1);
+      else combineSequence.push(letter);
+      refreshSequenceBadges();
+      generatePrompt();
+    }
+
+    resetSeq.addEventListener('click', () => {
+      combineSequence = [];
+      refreshSequenceBadges();
+      generatePrompt();
+    });
+
+    // ===== Editor (full page) =====
+    function openEditor(letter) {
+      currentList = letter;
+      editorLetter.textContent = letter;
+      listNameInput.value = names[letter] || '';
+      listTextarea.value = (lists[letter] || []).join('\n');
+      editorPage.style.display = 'flex';
+    }
+    function closeEditor() {
+      editorPage.style.display = 'none';
+    }
+    cancelEditBtn.addEventListener('click', closeEditor);
+
+    saveListBtn.addEventListener('click', () => {
+      const letter = currentList;
+      names[letter] = (listNameInput.value || '').trim(); // when new name is given, that is the name
+      localStorage.setItem('promptListNames', JSON.stringify(names));
+      refreshListNamesUI();
+
+      const lines = listTextarea.value.split('\n')
+        .map(x => cleanItem(x)).filter(Boolean);
+      lists[letter] = lines;
+      localStorage.setItem('promptList_' + letter, JSON.stringify(lists[letter]));
+
+      closeEditor();
+      generatePrompt();
+    });
+
+    dedupeBtn.addEventListener('click', () => {
+      const seen = new Set();
+      const out = [];
+      listTextarea.value.split('\n').forEach(line => {
+        const c = cleanItem(line);
+        if (c && !seen.has(c)) { seen.add(c); out.push(c); }
+      });
+      listTextarea.value = out.join('\n');
+    });
+    sortAZBtn.addEventListener('click', () => {
+      const arr = listTextarea.value.split('\n').map(x => cleanItem(x)).filter(Boolean);
+      arr.sort((a,b)=>a.localeCompare(b));
+      listTextarea.value = arr.join('\n');
+    });
+    clearListBtn.addEventListener('click', () => {
+      if (confirm('Clear all entries?')) listTextarea.value = '';
+    });
+
+    // ===== Prompt generation =====
+    function randFrom(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+    function getRandomFrom(letter) {
+      const list = lists[letter] || [];
+      return list.length ? randFrom(list) : null;
+    }
+    function cleanItem(s){ return String(s).replace(/^\s*-\s*/, '').replace(/\s+/g,' ').trim(); }
+
+    function generatePrompt() {
+      let html = '';
+      if (combineSequence.length > 0) {
+        const parts = [];
+        for (const l of combineSequence) {
+          const it = getRandomFrom(l);
+          if (it) parts.push(colorSpan(l, cleanItem(it)));
+        }
+        html = parts.length ? parts.join(' ') : 'No prompts in selected lists';
+      } else {
+        const it = getRandomFrom(currentList);
+        html = it ? colorSpan(currentList, cleanItem(it))
+                  : `[No items in ${names[currentList] || 'list ' + currentList}]`;
+      }
+      output.innerHTML = html;
+      if (soundOn) speak(output.textContent);
+    }
+    function colorSpan(letter, txt){
+      return `<span class="w${letter}">${escapeHtml(txt)}</span>`;
+    }
+    function escapeHtml(s){
+      return s.replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    // ===== Audio / Speech =====
+    function speak(text){
+      try {
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'en-US'; u.volume = volume; u.rate = rate;
+        const all = window.speechSynthesis.getVoices();
+        if (randomVoicePerPrompt && voicePool.length) {
+          const chosen = randFrom(voicePool);
+          const match = all.find(v => v.name === chosen.name);
+          if (match) u.voice = match;
+        } else {
+          const v = all.find(v => (v.lang||'').toLowerCase().startsWith('en'));
+          if (v) u.voice = v;
+        }
+        speechSynthesis.cancel(); speechSynthesis.speak(u);
+      } catch(e){}
+    }
+    function setupVoices(){
+      function buildPool(all){
+        const en = all.filter(v => (v.lang||'').toLowerCase().startsWith('en'));
+        const picks=[];
+        function pick(list){ for (const v of list){ if (picks.length>=5) break; if(!picks.find(p=>p.name===v.name)) picks.push(v); } }
+        const female = en.filter(v=>/female/i.test(v.name));
+        const male = en.filter(v=>/male/i.test(v.name));
+        const us=en.filter(v=>/us/i.test(v.lang)||/US/i.test(v.name));
+        const uk=en.filter(v=>/gb|uk/i.test(v.lang)||/UK|English UK/i.test(v.name));
+        pick([...female,...male,...us,...uk]); pick(en); if(!picks.length) pick(all);
+        return picks.slice(0,5);
+      }
+      function refresh(){
+        const all=window.speechSynthesis.getVoices(); if(!all.length) return;
+        voicePool = buildPool(all);
+      }
+      window.speechSynthesis.onvoiceschanged = refresh;
+      refresh();
+    }
+
+    // ===== Topbar controls =====
+    function updateAutoBtn(){
+      autoBtn.textContent = autoPlay ? '⏸ Stop' : '▶️ Start';
+      autoBtn.title = autoPlay ? 'Stop automatic play' : 'Start automatic play';
+    }
+    function updateSoundBtn(){
+      soundBtn.textContent = soundOn ? '🔊 Sound: ON' : '🔇 Sound: OFF';
+    }
+    autoBtn.addEventListener('click', () => {
+      autoPlay = !autoPlay; localStorage.setItem('autoPlay', autoPlay); updateAutoBtn(); if (autoPlay) startTimer(); else stopTimer();
+    });
+    soundBtn.addEventListener('click', () => {
+      soundOn = !soundOn; localStorage.setItem('soundOn', soundOn); updateSoundBtn();
+    });
+
+    // Timing
+    function setPreset(min,max,btn){
+      minTime=min; maxTime=max; highlightTiming(btn);
+      if (autoPlay) startTimer();
+    }
+    function highlightTiming(id){
+      [t5,t10,t30,t90,t150].forEach(b=>b.classList.remove('active'));
+      if (id) document.getElementById(id).classList.add('active');
+    }
+    t5.addEventListener('click', ()=>setPreset(5,10,'t5'));
+    t10.addEventListener('click',()=>setPreset(10,20,'t10'));
+    t30.addEventListener('click',()=>setPreset(30,60,'t30'));
+    t90.addEventListener('click',()=>setPreset(90,120,'t90'));
+    t150.addEventListener('click',()=>setPreset(150,300,'t150'));
+    applyCustom.addEventListener('click', ()=>{
+      const mi = parseInt(minCustom.value,10), ma = parseInt(maxCustom.value,10);
+      if (mi>0 && ma>=mi){ minTime=mi; maxTime=ma; highlightTiming(); if (autoPlay) startTimer(); }
+    });
+
+    function startTimer(){
+      stopTimer();
+      const delay = (Math.floor(Math.random()*(maxTime-minTime+1))+minTime)*1000;
+      timer = setTimeout(()=>{ generatePrompt(); if (autoPlay) startTimer(); }, delay);
+    }
+    function stopTimer(){ if (timer) clearTimeout(timer); timer=null; }
+
+    // Audio sliders
+    volRange.addEventListener('input', ()=>{
+      volume = Math.max(0, Math.min(1, volRange.value/100));
+      volReadout.textContent = 'Volume: ' + Math.round(volume*100) + '%';
+      localStorage.setItem('volume', volume.toFixed(3));
+    });
+    rateRange.addEventListener('input', ()=>{
+      rate = Math.max(0.6, Math.min(1.6, rateRange.value/100));
+      rateReadout.textContent = 'Rate: ' + rate.toFixed(2) + '×';
+      localStorage.setItem('rate', rate.toFixed(3));
+    });
+    voiceRandom.addEventListener('click', ()=>{
+      randomVoicePerPrompt = !randomVoicePerPrompt;
+      voiceRandom.textContent = randomVoicePerPrompt ? '🎲 Voice: ON' : '🎲 Voice: OFF';
+      localStorage.setItem('randomVoicePerPrompt', randomVoicePerPrompt);
+      if (!voicePool.length) setupVoices();
+    });
+
+    // Tap anywhere on prompt page -> next prompt
+    tapZone.addEventListener('click', (e) => {
+      // ignore clicks on inputs/buttons if any
+      if (e.target.closest('button, input, select, textarea')) return;
+      generatePrompt();
+    });
+
+    // ===== Import / Export =====
+    exportBtn.addEventListener('click', ()=>{
+      const data = { letters: LETTERS, lists, names, combineSequence,
+        settings:{ autoPlay, soundOn, minTime, maxTime, volume, rate, randomVoicePerPrompt } };
+      const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'});
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+      const ts = new Date().toISOString().replace(/[:T]/g,'-').slice(0,19);
+      a.download = `prompt-generator-${ts}.json`; document.body.appendChild(a); a.click();
+      setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },0);
+    });
+    importBtn.addEventListener('click',()=>importFile.click());
+    importFile.addEventListener('change',()=>{
+      const f = importFile.files && importFile.files[0]; if (!f) return;
+      const reader = new FileReader();
+      reader.onload = ()=>{
+        try{
+          const data = JSON.parse(reader.result);
+          if (data.lists) LETTERS.forEach(l=>{ lists[l] = Array.isArray(data.lists[l]) ? data.lists[l].map(cleanItem).filter(Boolean) : []; localStorage.setItem('promptList_'+l, JSON.stringify(lists[l])); });
+          if (data.names) { names = {...Object.fromEntries(LETTERS.map(l=>[l,''])), ...data.names }; localStorage.setItem('promptListNames', JSON.stringify(names)); refreshListNamesUI(); }
+          if (Array.isArray(data.combineSequence)) { combineSequence = data.combineSequence.filter(x=>LETTERS.includes(x)); }
+          if (data.settings){
+            const s = data.settings;
+            autoPlay = !!s.autoPlay; soundOn = !!s.soundOn;
+            minTime = Number.isFinite(s.minTime)? s.minTime : minTime;
+            maxTime = Number.isFinite(s.maxTime)? s.maxTime : maxTime;
+            volume = typeof s.volume==='number' ? Math.max(0,Math.min(1,s.volume)) : volume;
+            rate   = typeof s.rate==='number'   ? Math.max(0.6,Math.min(1.6,s.rate)) : rate;
+            randomVoicePerPrompt = !!s.randomVoicePerPrompt;
+          }
+          updateAutoBtn(); updateSoundBtn();
+          volRange.value = Math.round(volume*100); volReadout.textContent = 'Volume: ' + Math.round(volume*100) + '%';
+          rateRange.value = Math.round(rate*100);  rateReadout.textContent = 'Rate: ' + rate.toFixed(2) + '×';
+          buildListGrid(); refreshSequenceBadges(); generatePrompt();
+        }catch(err){ alert('Import failed: ' + err.message); }
+        importFile.value='';
+      };
+      reader.readAsText(f);
+    });
+
+    // ===== Swipe navigation (left/center/right) =====
+    let pageIndex = 1; // 0=left,1=center,2=right
+    function applyPage() {
+      pages.style.transform = `translateX(${-(pageIndex)*100}vw)`;
+      document.body.className = 'page-' + pageIndex;
+    }
+    function goLeft(){ pageIndex = Math.max(0, pageIndex-1); applyPage(); }
+    function goRight(){ pageIndex = Math.min(2, pageIndex+1); applyPage(); }
+
+    let sx=0, sy=0, moved=false;
+    const SWIPE_X=60, SWIPE_Y=60;
+    pages.addEventListener('touchstart', (e)=>{
+      if (e.touches.length!==1) return;
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY; moved=false;
+    }, {passive:true});
+    pages.addEventListener('touchmove', (e)=>{ moved=true; }, {passive:true});
+    pages.addEventListener('touchend', (e)=>{
+      if (!moved) return;
+      const dx = e.changedTouches[0].clientX - sx;
+      const dy = Math.abs(e.changedTouches[0].clientY - sy);
+      if (dy > SWIPE_Y) return;
+      if (dx > SWIPE_X) goLeft();
+      else if (dx < -SWIPE_X) goRight();
+    }, {passive:true});
+
+    // ===== Utils =====
+    function attachLongPress(el, ms, fn){
+      let t=null, startX=0, startY=0;
+      el.addEventListener('touchstart', (e)=>{
+        if (e.touches.length!==1) return;
+        startX = e.touches[0].clientX; startY = e.touches[0].clientY;
+        t = setTimeout(()=>fn(), ms);
+      }, {passive:true});
+      el.addEventListener('touchmove', (e)=>{
+        if (!t) return;
+        const dx=Math.abs(e.touches[0].clientX-startX), dy=Math.abs(e.touches[0].clientY-startY);
+        if (dx>15 || dy>15) { clearTimeout(t); t=null; }
+      }, {passive:true});
+      el.addEventListener('touchend', ()=>{ if (t){ clearTimeout(t); t=null; } }, {passive:true});
+      // Desktop fallback
+      el.addEventListener('contextmenu', (e)=>{ e.preventDefault(); fn(); });
+      el.addEventListener('dblclick', ()=>fn());
+    }
+
+    // ===== Load / Boot =====
+    function loadState(){
+      // lists
+      LETTERS.forEach(l=>{
+        try{
+          const raw = localStorage.getItem('promptList_'+l);
+          if (raw) lists[l] = JSON.parse(raw) || [];
+        }catch{}
+      });
+      // names
+      try{
+        const sn = JSON.parse(localStorage.getItem('promptListNames')||'{}');
+        names = {...names, ...sn};
+      }catch{}
+
+      // sequence
+      try{
+        const seq = JSON.parse(localStorage.getItem('combineSequence')||'[]');
+        combineSequence = seq.filter(x=>LETTERS.includes(x));
+      }catch{}
+
+      // settings
+      autoPlay = localStorage.getItem('autoPlay') === 'true';
+      soundOn = localStorage.getItem('soundOn') !== 'false';
+      const v = parseFloat(localStorage.getItem('volume')); if (!isNaN(v)) volume = Math.max(0,Math.min(1,v));
+      const r = parseFloat(localStorage.getItem('rate')); if (!isNaN(r)) rate = Math.max(0.6,Math.min(1.6,r));
+      randomVoicePerPrompt = localStorage.getItem('randomVoicePerPrompt') === 'true';
+
+      updateAutoBtn(); updateSoundBtn();
+      volRange.value = Math.round(volume*100); volReadout.textContent = 'Volume: ' + Math.round(volume*100) + '%';
+      rateRange.value = Math.round(rate*100);  rateReadout.textContent = 'Rate: ' + rate.toFixed(2) + '×';
+
+      // default timing highlight
+      t10.classList.add('active');
+    }
+
+    // Colors for prompt words (A–O)
+    const style = document.createElement('style');
+    style.textContent = `
+      .wA{color:#2ecc71}.wB{color:#3498db}.wC{color:#e67e22}.wD{color:#9b59b6}.wE{color:#e74c3c}
+      .wF{color:#1abc9c}.wG{color:#f1c40f}.wH{color:#95a5a6}.wI{color:#ff6b6b}.wJ{color:#bdc3c7}
+      .wK{color:#00bcd4}.wL{color:#ff9800}.wM{color:#7cb342}.wN{color:#ffc107}.wO{color:#ff4081}
+    `;
+    document.head.appendChild(style);
+
+    function init(){
+      loadState();
+      buildListGrid();
+      setupVoices();
+      applyPage(); // center
+      generatePrompt();
+    }
+    init();
+  </script>
+</body>
+</html>
